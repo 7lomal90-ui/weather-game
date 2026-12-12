@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>لعبة جمع الغيوم والمطر</title>
+    <!-- استيراد خط عربي طفولي وواضح من جوجل -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700;800;900&display=swap" rel="stylesheet">
+    <!-- تحميل Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        /* إعدادات الخط ومنع التمرير أو التحديد العشوائي أثناء اللعب باللمس */
+        * {
+            font-family: 'Cairo', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            box-sizing: border-box;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            touch-action: none; /* يمنع سحب الشاشة على الجوال والتابلت */
+        }
+
+        /* خلفية السماء المتغيرة بسلاسة بين المشمس والممطر */
+        #game-container {
+            background: linear-gradient(180deg, #38bdf8 0%, #bae6fd 65%, #e0f2fe 100%);
+            transition: background 1.5s ease-in-out;
+        }
+
+        #game-container.rainy-sky {
+            background: linear-gradient(180deg, #475569 0%, #64748b 55%, #94a3b8 100%);
+        }
+
+        /* حركة دوران أشعة الشمس ببطء */
+        @keyframes spin-slow {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .sun-rays {
+            animation: spin-slow 24s linear infinite;
+            transform-origin: center;
+        }
+
+        /* نبض منطقة الهدف حول الشمس */
+        @keyframes pulse-ring {
+            0%, 100% { transform: scale(1); opacity: 0.75; }
+            50% { transform: scale(1.07); opacity: 1; }
+        }
+        .target-ring {
+            animation: pulse-ring 2.2s ease-in-out infinite;
+        }
+
+        /* حركة طفو لطيفة للغيوم قبل سحبها */
+        @keyframes float-cloud {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+        }
+        .cloud-floating {
+            animation: float-cloud 3.2s ease-in-out infinite;
+        }
+
+        /* اهتزاز الغيوم المجمعة عند الاستعداد للمطر */
+        @keyframes rumble {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            25% { transform: translate(-4px, 2px) scale(1.03); }
+            50% { transform: translate(4px, -2px) scale(1.03); }
+            75% { transform: translate(-3px, -2px) scale(1.03); }
+        }
+        .cloud-rumble {
+            animation: rumble 0.35s ease-in-out infinite;
+        }
+
+        /* حركة سقوط قطرات المطر */
+        @keyframes fall-rain {
+            0% {
+                transform: translateY(-20px) scaleY(1);
+                opacity: 0;
+            }
+            15% {
+                opacity: 0.9;
+            }
+            100% {
+                transform: translateY(75vh) scaleY(1.2);
+                opacity: 0.2;
+            }
+        }
+        .raindrop {
+            position: absolute;
+            width: 5px;
+            height: 22px;
+            background: linear-gradient(180deg, rgba(255,255,255,0.2), #38bdf8);
+            border-radius: 9999px;
+            pointer-events: none;
+            animation: fall-rain linear infinite;
+        }
+
+        /* تفتح الزهور من الأرض */
+        @keyframes sprout-flower {
+            0% {
+                transform: scale(0) translateY(30px);
+                opacity: 0;
+            }
+            70% {
+                transform: scale(1.2) translateY(-4px);
+                opacity: 1;
+            }
+            100% {
+                transform: scale(1) translateY(0);
+                opacity: 1;
+            }
+        }
+        .flower-item {
+            transform-origin: bottom center;
+            opacity: 0;
+        }
+        .flower-item.bloomed {
+            animation: sprout-flower 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        /* ظهور قوس قزح */
+        @keyframes rainbow-appear {
+            0% { opacity: 0; transform: scale(0.85) translateY(30px); }
+            100% { opacity: 0.85; transform: scale(1) translateY(0); }
+        }
+        .rainbow-arc {
+            opacity: 0;
+            pointer-events: none;
+        }
+        .rainbow-arc.visible {
+            animation: rainbow-appear 1.6s ease-out forwards;
+        }
+
+        /* قفزة النجوم في شريط التقدم */
+        @keyframes star-pop {
+            0% { transform: scale(0.5); }
+            60% { transform: scale(1.35) rotate(15deg); }
+            100% { transform: scale(1) rotate(0deg); }
+        }
+        .star-earned {
+            animation: star-pop 0.5s ease-out forwards;
+        }
+
+        /* حركة القفز الاحتفالية */
+        @keyframes bounce-in {
+            0% { transform: scale(0.4); opacity: 0; }
+            65% { transform: scale(1.06); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .celebration-card {
+            animation: bounce-in 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        /* سحابة قابلة للسحب */
+        .draggable-cloud {
+            cursor: grab;
+            transition: filter 0.3s ease, transform 0.2s ease;
+            touch-action: none;
+        }
+        .draggable-cloud:active, .draggable-cloud.dragging {
+            cursor: grabbing;
+            z-index: 50 !important;
+            filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.22));
+        }
+        .draggable-cloud.collected {
+            cursor: default;
+            pointer-events: none;
+            transition: left 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                        top 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                        transform 0.45s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- الحاوية الرئيسية للعبة -->
+    <div id="game-container" class="relative w-full h-full overflow-hidden select-none">
+
+        <!-- الشريط العلوي: العنوان، عداد النجوم، وزر الصوت -->
+        <header class="relative z-30 flex items-center justify-between px-3 py-2 sm:px-6 sm:py-3">
+            <!-- زر كتم/تشغيل الصوت -->
+            <button id="mute-btn" aria-label="تبديل الصوت"
+                class="flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 bg-white/90 hover:bg-white active:scale-95 rounded-2xl shadow-lg border-2 border-sky-200 text-2xl sm:text-3xl transition">
+                🔊
+            </button>
+
+            <!-- عداد النجوم والتقدم -->
+            <div class="flex flex-col items-center bg-white/90 backdrop-blur-sm px-4 py-1.5 sm:px-6 sm:py-2 rounded-3xl shadow-lg border-2 border-amber-200">
+                <!-- شارة اسم المعلمة -->
+                <div class="inline-flex items-center gap-1.5 bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 text-amber-800 px-3 py-0.5 rounded-full text-xs sm:text-sm font-extrabold border border-amber-300 shadow-xs mb-1">
+                    <span>👩‍🏫</span>
+                    <span>إعداد: أ. حصة السبيعي</span>
+                </div>
+                <span id="instruction-text" class="text-sm sm:text-lg md:text-xl font-extrabold text-sky-900 mb-1 text-center">
+                    اسحب الغيوم وضعها فوق الشمس! ☁️☀️
+                </span>
+                <div id="stars-container" class="flex items-center gap-1.5 sm:gap-2" aria-label="تقدم جمع الغيوم">
+                    <!-- يتم توليد النجوم الخمس برمجياً -->
+                </div>
+            </div>
+
+            <!-- زر إعادة سريعة -->
+            <button id="quick-reset-btn" aria-label="إعادة اللعبة"
+                class="flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 bg-white/90 hover:bg-white active:scale-95 rounded-2xl shadow-lg border-2 border-sky-200 text-2xl sm:text-3xl transition">
+                🔄
+            </button>
+        </header>
+
+        <!-- قوس قزح (يظهر بعد هطول المطر) -->
+        <div id="rainbow" class="rainbow-arc absolute inset-x-0 top-16 sm:top-12 flex justify-center z-0">
+            <svg viewBox="0 0 600 300" class="w-[95vw] max-w-[750px] h-auto">
+                <path d="M 30 300 A 270 270 0 0 1 570 300" fill="none" stroke="#ef4444" stroke-width="18" stroke-linecap="round"/>
+                <path d="M 48 300 A 252 252 0 0 1 552 300" fill="none" stroke="#f97316" stroke-width="18" stroke-linecap="round"/>
+                <path d="M 66 300 A 234 234 0 0 1 534 300" fill="none" stroke="#eab308" stroke-width="18" stroke-linecap="round"/>
+                <path d="M 84 300 A 216 216 0 0 1 516 300" fill="none" stroke="#22c55e" stroke-width="18" stroke-linecap="round"/>
+                <path d="M 102 300 A 198 198 0 0 1 498 300" fill="none" stroke="#3b82f6" stroke-width="18" stroke-linecap="round"/>
+                <path d="M 120 300 A 180 180 0 0 1 480 300" fill="none" stroke="#a855f7" stroke-width="18" stroke-linecap="round"/>
+            </svg>
+        </div>
+
+        <!-- منطقة الشمس والهدف (Target Zone) -->
+        <div id="sun-zone"
+             class="absolute left-1/2 -translate-x-1/2 top-[13%] sm:top-[12%] w-44 h-44 sm:w-56 sm:h-56 md:w-64 md:h-64 flex items-center justify-center z-10">
+            
+            <!-- حلقة منقطة توضح مكان وضع الغيوم -->
+            <div id="target-ring"
+                 class="target-ring absolute inset-0 rounded-full border-4 border-dashed border-amber-300/90 bg-amber-100/20 shadow-[0_0_35px_rgba(251,191,36,0.45)] transition-all duration-300">
+            </div>
+
+            <!-- رسم الشمس المبتسمة SVG -->
+            <svg id="smiling-sun" viewBox="0 0 200 200" class="w-32 h-32 sm:w-40 sm:h-40 md:w-44 md:h-44 drop-shadow-xl transition-transform duration-500">
+                <!-- أشعة الشمس الدوارة -->
+                <g class="sun-rays" fill="#fbbf24">
+                    <polygon points="100,6 110,30 90,30" />
+                    <polygon points="100,194 110,170 90,170" />
+                    <polygon points="6,100 30,90 30,110" />
+                    <polygon points="194,100 170,90 170,110" />
+                    <polygon points="33,33 56,43 43,56" />
+                    <polygon points="167,167 144,157 157,144" />
+                    <polygon points="167,33 157,56 144,43" />
+                    <polygon points="33,167 43,144 56,157" />
+                </g>
+                <!-- قرص الشمس -->
+                <circle cx="100" cy="100" r="62" fill="#fcd34d" stroke="#f59e0b" stroke-width="5"/>
+                <!-- خدود وردية -->
+                <circle cx="72" cy="110" r="9" fill="#fb7185" opacity="0.65"/>
+                <circle cx="128" cy="110" r="9" fill="#fb7185" opacity="0.65"/>
+                <!-- العيون -->
+                <circle cx="78" cy="92" r="7" fill="#451a03"/>
+                <circle cx="80" cy="90" r="2.5" fill="#ffffff"/>
+                <circle cx="122" cy="92" r="7" fill="#451a03"/>
+                <circle cx="124" cy="90" r="2.5" fill="#ffffff"/>
+                <!-- ابتسامة لطيفة -->
+                <path id="sun-mouth" d="M 82 114 Q 100 132 118 114" fill="none" stroke="#451a03" stroke-width="5" stroke-linecap="round"/>
+            </svg>
+        </div>
+
+        <!-- طبقة المطر (تُملأ بقطرات المطر عند اكتمال الغيوم) -->
+        <div id="rain-layer" class="absolute inset-0 pointer-events-none z-20 overflow-hidden"></div>
+
+        <!-- طبقة الغيوم القابلة للسحب -->
+        <div id="clouds-layer" class="absolute inset-0 z-20"></div>
+
+        <!-- التلال الخضراء والزهور في الأسفل -->
+        <div class="absolute bottom-0 inset-x-0 h-[24vh] sm:h-[26vh] pointer-events-none z-10">
+            <!-- التل الخلفي -->
+            <svg viewBox="0 0 1440 320" preserveAspectRatio="none" class="absolute bottom-0 w-full h-full">
+                <path fill="#4ade80" d="M0,128 C320,40 520,210 880,120 C1150,50 1320,130 1440,100 L1440,320 L0,320 Z"></path>
+                <path fill="#22c55e" d="M0,180 C380,250 720,90 1120,170 C1280,200 1380,180 1440,165 L1440,320 L0,320 Z"></path>
+            </svg>
+
+            <!-- حاوية الزهور التي تتفتح عند هطول المطر -->
+            <div id="flowers-container" class="absolute bottom-2 sm:bottom-4 inset-x-4 flex items-end justify-around">
+                <!-- يتم توليد الزهور برمجياً -->
+            </div>
+        </div>
+
+        <!-- طبقة قصاصات الاحتفال (Confetti) -->
+        <div id="confetti-layer" class="absolute inset-0 pointer-events-none z-40 overflow-hidden"></div>
+
+        <!-- نافذة التشجيع والاحتفال النهائية -->
+        <div id="celebration-modal"
+             class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-sm">
+            <div class="celebration-card w-full max-w-md bg-gradient-to-b from-amber-50 to-white rounded-[2rem] p-6 sm:p-8 text-center shadow-2xl border-4 border-amber-300">
+                <!-- أيقونات احتفالية متحركة -->
+                <div class="text-5xl sm:text-6xl mb-3 flex justify-center gap-3 animate-bounce">
+                    <span>🌟</span>
+                    <span>🌧️</span>
+                    <span>🌈</span>
+                <p class="text-lg sm:text-xl font-bold text-slate-700 mb-4 leading-relaxed">
+                    لقد جمعت كل الغيوم فوق الشمس، فهطل المطر الجميل وسقيت الزهور الملونة! 🌻🌷
+                </p>
+
+                <!-- شارة المعلمة في بطاقة التشجيع -->
+                <div class="inline-flex items-center justify-center gap-2 bg-amber-100/90 text-amber-900 px-4 py-1.5 rounded-2xl text-base sm:text-lg font-extrabold border-2 border-amber-300 mb-5 shadow-xs">
+                    <span>🌟</span>
+                    <span>مع تحيات: أ. حصة السبيعي</span>
+                </div>
+
+                <!-- نجوم المكافأة -->
+                <div class="flex justify-center gap-2 text-3xl sm:text-4xl mb-6">
+                    <span>⭐</span><span>⭐</span><span>⭐</span><span>⭐</span><span>⭐</span>
+                </div>
+
+                <button id="play-again-btn"
+                        class="w-full py-4 px-6 bg-gradient-to-r from-emerald-500 to-green-500 hover:from-emerald-600 hover:to-green-600 active:scale-95 text-white text-xl sm:text-2xl font-black rounded-2xl shadow-[0_6px_0_#15803d] transition cursor-pointer">
+                    العب مرة أخرى 🔄
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        /**
+         * لعبة جمع الغيوم والمطر للأطفال
+         * تدعم اللمس والفأرة بسلاسة، وتولد مؤثرات صوتية لطيفة عبر Web Audio API
+         */
+        (() => {
+            // إعدادات اللعبة الأساسية
+            const TOTAL_CLOUDS = 5;
+            let collectedCount = 0;
+            let isRaining = false;
+            let isMuted = false;
+            let audioCtx = null;
+            let rainSoundInterval = null;
+
+            // عناصر الواجهة
+            const gameContainer = document.getElementById('game-container');
+            const cloudsLayer = document.getElementById('clouds-layer');
+            const sunZone = document.getElementById('sun-zone');
+            const targetRing = document.getElementById('target-ring');
+            const sunMouth = document.getElementById('sun-mouth');
+            const starsContainer = document.getElementById('stars-container');
+            const instructionText = document.getElementById('instruction-text');
+            const rainLayer = document.getElementById('rain-layer');
+            const flowersContainer = document.getElementById('flowers-container');
+            const rainbow = document.getElementById('rainbow');
+            const celebrationModal = document.getElementById('celebration-modal');
+            const confettiLayer = document.getElementById('confetti-layer');
+            const muteBtn = document.getElementById('mute-btn');
+            const quickResetBtn = document.getElementById('quick-reset-btn');
+            const playAgainBtn = document.getElementById('play-again-btn');
+
+            /**
+             * تهيئة نظام الصوت التفاعلي (Web Audio API) بدون الحاجة لملفات خارجية
+             */
+            function initAudio() {
+                if (!audioCtx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) {
+                        audioCtx = new AudioContext();
+                    }
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+            }
+
+            /**
+             * تشغيل نغمة لطيفة عند التقاط سحابة
+             */
+            function playPickupSound() {
+                if (isMuted) return;
+                initAudio();
+                if (!audioCtx) return;
+
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(360, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(520, audioCtx.currentTime + 0.12);
+
+                gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.13);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.13);
+            }
+
+            /**
+             * تشغيل نغمة موسيقية مبهجة عند وضع السحابة فوق الشمس
+             */
+            function playSnapSound(stepIndex) {
+                if (isMuted) return;
+                initAudio();
+                if (!audioCtx) return;
+
+                // سلم موسيقي صاعد مع كل سحابة يجمعها الطفل
+                const notes = [523.25, 587.33, 659.25, 783.99, 1046.50];
+                const freq = notes[Math.min(stepIndex, notes.length - 1)];
+
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(freq * 1.25, audioCtx.currentTime + 0.25);
+
+                gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.35);
+            }
+
+            /**
+             * تشغيل صوت قطرات المطر اللطيفة
+             */
+            function startRainSound() {
+                if (isMuted) return;
+                initAudio();
+                if (!audioCtx) return;
+
+                stopRainSound();
+                rainSoundInterval = setInterval(() => {
+                    if (isMuted || !audioCtx) return;
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sine';
+                    const startFreq = 750 + Math.random() * 450;
+                    osc.frequency.setValueAtTime(startFreq, audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(300, audioCtx.currentTime + 0.08);
+
+                    gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.09);
+
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.09);
+                }, 130);
+            }
+
+            function stopRainSound() {
+                if (rainSoundInterval) {
+                    clearInterval(rainSoundInterval);
+                    rainSoundInterval = null;
+                }
+            }
+
+            /**
+             * تشغيل لحن النجاح والتشجيع عند اكتمال اللعبة
+             */
+            function playVictoryFanfare() {
+                if (isMuted) return;
+                initAudio();
+                if (!audioCtx) return;
+
+                const melody = [
+                    { freq: 523.25, delay: 0, duration: 0.18 },     // دو
+                    { freq: 659.25, delay: 0.18, duration: 0.18 },  // مي
+                    { freq: 783.99, delay: 0.36, duration: 0.18 },  // صول
+                    { freq: 1046.50, delay: 0.56, duration: 0.45 }  // دو عالية
+                ];
+
+                melody.forEach(note => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(note.freq, audioCtx.currentTime + note.delay);
+
+                    gain.gain.setValueAtTime(0.28, audioCtx.currentTime + note.delay);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + note.delay + note.duration);
+
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(audioCtx.currentTime + note.delay);
+                    osc.stop(audioCtx.currentTime + note.delay + note.duration);
+                });
+            }
+
+            /**
+             * رسم النجوم الخمس في شريط التقدم العلوي
+             */
+            function renderStars() {
+                starsContainer.innerHTML = '';
+                for (let i = 0; i < TOTAL_CLOUDS; i++) {
+                    const star = document.createElement('span');
+                    star.className = 'text-xl sm:text-2xl md:text-3xl transition-all duration-300';
+                    if (i < collectedCount) {
+                        star.textContent = '⭐';
+                        star.classList.add('star-earned');
+                    } else {
+                        star.textContent = '☆';
+                        star.classList.add('text-amber-300');
+                    }
+                    starsContainer.appendChild(star);
+                }
+            }
+
+            /**
+             * إنشاء الزهور على التلال الخضراء (تكون مخفية حتى يسقط المطر)
+             */
+            function createFlowers() {
+                flowersContainer.innerHTML = '';
+                const flowerColors = [
+                    { petals: '#f43f5e', center: '#fde047' }, // وردي
+                    { petals: '#f97316', center: '#fef08a' }, // برتقالي
+                    { petals: '#a855f7', center: '#fde047' }, // بنفسجي
+                    { petals: '#ec4899', center: '#ffffff' }, // زهري
+                    { petals: '#3b82f6', center: '#fde047' }, // أزرق
+                    { petals: '#eab308', center: '#78350f' }, // عباد الشمس
+                    { petals: '#ef4444', center: '#fde047' }  // أحمر
+                ];
+
+                flowerColors.forEach((color, idx) => {
+                    const flowerWrapper = document.createElement('div');
+                    flowerWrapper.className = 'flower-item flex flex-col items-center';
+                    flowerWrapper.style.animationDelay = `${idx * 0.18}s`;
+
+                    flowerWrapper.innerHTML = `
+                        <svg viewBox="0 0 80 110" class="w-10 h-14 sm:w-14 sm:h-20 md:w-16 md:h-24 drop-shadow">
+                            <!-- الساق والأوراق -->
+                            <path d="M40 108 L40 45" stroke="#15803d" stroke-width="6" stroke-linecap="round"/>
+                            <path d="M40 82 Q20 72 22 60 Q36 65 40 82" fill="#16a34a"/>
+                            <path d="M40 72 Q60 62 58 50 Q44 55 40 72" fill="#16a34a"/>
+                            <!-- البتلات -->
+                            <circle cx="40" cy="22" r="12" fill="${color.petals}"/>
+                            <circle cx="40" cy="54" r="12" fill="${color.petals}"/>
+                            <circle cx="24" cy="38" r="12" fill="${color.petals}"/>
+                            <circle cx="56" cy="38" r="12" fill="${color.petals}"/>
+                            <circle cx="28" cy="26" r="11" fill="${color.petals}"/>
+                            <circle cx="52" cy="26" r="11" fill="${color.petals}"/>
+                            <circle cx="28" cy="50" r="11" fill="${color.petals}"/>
+                            <circle cx="52" cy="50" r="11" fill="${color.petals}"/>
+                            <!-- قلب الزهرة -->
+                            <circle cx="40" cy="38" r="11" fill="${color.center}"/>
+                        </svg>
+                    `;
+                    flowersContainer.appendChild(flowerWrapper);
+                });
+            }
+
+            /**
+             * توليد رسم SVG لسحابة طفولية لطيفة
+             */
+            function getCloudSVG(isRainReady = false) {
+                const fillMain = isRainReady ? '#94a3b8' : '#ffffff';
+                const fillShade = isRainReady ? '#64748b' : '#e0f2fe';
+                return `
+                    <svg viewBox="0 0 180 115" class="w-full h-full drop-shadow-md pointer-events-none">
+                        <!-- ظل سفلي للسحابة -->
+                        <path d="M38 98 H142 A28 28 0 0 0 146 43 A38 38 0 0 0 76 30 A32 32 0 0 0 32 54 A24 24 0 0 0 38 98 Z"
+                              fill="${fillShade}" transform="translate(0, 5)"/>
+                        <!-- جسم السحابة الرئيسي -->
+                        <path class="cloud-body" d="M38 95 H142 A28 28 0 0 0 146 40 A38 38 0 0 0 76 27 A32 32 0 0 0 32 51 A24 24 0 0 0 38 95 Z"
+                              fill="${fillMain}" stroke="${isRainReady ? '#475569' : '#bae6fd'}" stroke-width="3"/>
+                        <!-- وجه لطيف للسحابة -->
+                        <circle cx="74" cy="65" r="4" fill="#334155"/>
+                        <circle cx="106" cy="65" r="4" fill="#334155"/>
+                        <path d="M84 72 Q90 79 96 72" fill="none" stroke="#334155" stroke-width="3" stroke-linecap="round"/>
+                    </svg>
+                `;
+            }
+
+            /**
+             * توزيع الغيوم الخمس في أماكن متفرقة بعيداً عن الشمس وعن الحواف
+             */
+            function spawnClouds() {
+                cloudsLayer.innerHTML = '';
+
+                // مواقع نسبية متوازنة حول الشاشة (يمين، يسار، أسفل المنتصف)
+                const positions = [
+                    { left: '8%', top: '32%' },
+                    { left: '72%', top: '30%' },
+                    { left: '12%', top: '56%' },
+                    { left: '68%', top: '55%' },
+                    { left: '40%', top: '60%' }
+                ];
+
+                positions.forEach((pos, index) => {
+                    const cloud = document.createElement('div');
+                    cloud.className = 'draggable-cloud cloud-floating absolute w-28 h-20 sm:w-36 sm:h-24 md:w-44 md:h-28 flex items-center justify-center';
+                    cloud.style.left = pos.left;
+                    cloud.style.top = pos.top;
+                    cloud.style.animationDelay = `${index * 0.4}s`;
+                    cloud.dataset.index = index;
+                    cloud.dataset.collected = 'false';
+                    cloud.innerHTML = getCloudSVG(false);
+
+                    attachDragHandlers(cloud);
+                    cloudsLayer.appendChild(cloud);
+                });
+            }
+
+            /**
+             * ربط أحداث السحب والإفلات (تعمل باللمس والفأرة معاً عبر Pointer Events)
+             */
+            function attachDragHandlers(cloudEl) {
+                let isDragging = false;
+                let offsetX = 0;
+                let offsetY = 0;
+
+                cloudEl.addEventListener('pointerdown', (e) => {
+                    if (cloudEl.dataset.collected === 'true' || isRaining) return;
+
+                    e.preventDefault();
+                    initAudio();
+                    playPickupSound();
+
+                    isDragging = true;
+                    cloudEl.classList.add('dragging');
+                    cloudEl.classList.remove('cloud-floating');
+                    cloudEl.setPointerCapture(e.pointerId);
+
+                    const rect = cloudEl.getBoundingClientRect();
+                    offsetX = e.clientX - rect.left;
+                    offsetY = e.clientY - rect.top;
+                });
+
+                cloudEl.addEventListener('pointermove', (e) => {
+                    if (!isDragging) return;
+                    e.preventDefault();
+
+                    const containerRect = gameContainer.getBoundingClientRect();
+                    const cloudRect = cloudEl.getBoundingClientRect();
+
+                    let newLeft = e.clientX - containerRect.left - offsetX;
+                    let newTop = e.clientY - containerRect.top - offsetY;
+
+                    // إبقاء السحابة داخل حدود الشاشة
+                    newLeft = Math.max(0, Math.min(newLeft, containerRect.width - cloudRect.width));
+                    newTop = Math.max(50, Math.min(newTop, containerRect.height - cloudRect.height));
+
+                    cloudEl.style.left = `${newLeft}px`;
+                    cloudEl.style.top = `${newTop}px`;
+
+                    // تمييز منطقة الشمس عند اقتراب السحابة منها
+                    if (isOverSun(cloudEl)) {
+                        targetRing.classList.add('scale-110', 'border-amber-400', 'bg-amber-200/40');
+                    } else {
+                        targetRing.classList.remove('scale-110', 'border-amber-400', 'bg-amber-200/40');
+                    }
+                });
+
+                const endDrag = (e) => {
+                    if (!isDragging) return;
+                    isDragging = false;
+                    cloudEl.classList.remove('dragging');
+                    targetRing.classList.remove('scale-110', 'border-amber-400', 'bg-amber-200/40');
+
+                    if (cloudEl.hasPointerCapture(e.pointerId)) {
+                        cloudEl.releasePointerCapture(e.pointerId);
+                    }
+
+                    // التحقق مما إذا كانت السحابة فوق منطقة الشمس
+                    if (isOverSun(cloudEl)) {
+                        snapCloudToSun(cloudEl);
+                    } else {
+                        cloudEl.classList.add('cloud-floating');
+                    }
+                };
+
+                cloudEl.addEventListener('pointerup', endDrag);
+                cloudEl.addEventListener('pointercancel', endDrag);
+            }
+
+            /**
+             * حساب المسافة بين مركز السحابة ومركز الشمس للتحقق من التداخل
+             */
+            function isOverSun(cloudEl) {
+                const cloudRect = cloudEl.getBoundingClientRect();
+                const sunRect = sunZone.getBoundingClientRect();
+
+                const cloudCenterX = cloudRect.left + cloudRect.width / 2;
+                const cloudCenterY = cloudRect.top + cloudRect.height / 2;
+
+                const sunCenterX = sunRect.left + sunRect.width / 2;
+                const sunCenterY = sunRect.top + sunRect.height / 2;
+
+                const distance = Math.hypot(cloudCenterX - sunCenterX, cloudCenterY - sunCenterY);
+                const snapRadius = (sunRect.width / 2) + 35;
+
+                return distance <= snapRadius;
+            }
+
+            /**
+             * تثبيت السحابة فوق الشمس وتغيير لونها لسحابة ممطرة
+             */
+            function snapCloudToSun(cloudEl) {
+                cloudEl.dataset.collected = 'true';
+                cloudEl.classList.add('collected');
+
+                // تحويل السحابة إلى اللون الرمادي اللطيف المحمل بالمطر
+                cloudEl.innerHTML = getCloudSVG(true);
+
+                // حساب موقع مرتب للسحابة فوق الشمس بحيث تغطيها بشكل جميل ومتراص
+                const sunRect = sunZone.getBoundingClientRect();
+                const containerRect = gameContainer.getBoundingClientRect();
+                const cloudRect = cloudEl.getBoundingClientRect();
+
+                // إزاحات مختلفة لكل سحابة من الخمس لتشكيل غيمة كبيرة متماسكة فوق الشمس
+                const clusterOffsets = [
+                    { dx: -45, dy: -12 },
+                    { dx: 45, dy: -12 },
+                    { dx: -25, dy: 14 },
+                    { dx: 25, dy: 14 },
+                    { dx: 0, dy: -4 }
+                ];
+
+                const offset = clusterOffsets[collectedCount % clusterOffsets.length];
+                const targetLeft = (sunRect.left - containerRect.left) + (sunRect.width / 2) - (cloudRect.width / 2) + offset.dx;
+                const targetTop = (sunRect.top - containerRect.top) + (sunRect.height / 2) - (cloudRect.height / 2) + offset.dy;
+
+                cloudEl.style.left = `${targetLeft}px`;
+                cloudEl.style.top = `${targetTop}px`;
+                cloudEl.style.zIndex = 15 + collectedCount;
+
+                playSnapSound(collectedCount);
+                collectedCount++;
+                renderStars();
+
+                // تحديث الرسالة التشجيعية في الأعلى
+                const remaining = TOTAL_CLOUDS - collectedCount;
+                if (remaining > 0) {
+                    instructionText.textContent = `رائع! بقي ${remaining} ${remaining === 1 ? 'غيمة واحدة' : remaining === 2 ? 'غيمتان' : 'غيوم'}! ☁️✨`;
+                } else {
+                    triggerRainAndCelebration();
+                }
+            }
+
+            /**
+             * إطلاق مرحلة المطر، تفتح الزهور، قوس قزح، ورسالة التشجيع
+             */
+            function triggerRainAndCelebration() {
+                isRaining = true;
+                instructionText.textContent = 'يا سلام! الغيوم تجمعت وبدأ المطر يهطل! 🌧️🌈';
+                targetRing.classList.add('opacity-0');
+
+                // تغميق السماء بلون مطري دافئ
+                gameContainer.classList.add('rainy-sky');
+
+                // جعل الغيوم تهتز بلطف وكأنها تمطر
+                document.querySelectorAll('.draggable-cloud').forEach(c => {
+                    c.classList.add('cloud-rumble');
+                });
+
+                // بدء صوت المطر وتوليد قطرات المطر
+                startRainSound();
+                spawnRaindrops();
+
+                // بعد 1.2 ثانية: تتفتح الزهور ويظهر قوس قزح
+                setTimeout(() => {
+                    document.querySelectorAll('.flower-item').forEach(flower => {
+                        flower.classList.add('bloomed');
+                    });
+                    rainbow.classList.add('visible');
+                }, 1200);
+
+                // بعد 3.4 ثوانٍ: تظهر بطاقة التشجيع الكبرى مع الاحتفال
+                setTimeout(() => {
+                    stopRainSound();
+                    playVictoryFanfare();
+                    launchConfetti();
+                    celebrationModal.classList.remove('hidden');
+                }, 3400);
+            }
+
+            /**
+             * توليد قطرات المطر المتساقطة من منطقة الغيوم نحو الأرض
+             */
+            function spawnRaindrops() {
+                rainLayer.innerHTML = '';
+                const sunRect = sunZone.getBoundingClientRect();
+                const containerRect = gameContainer.getBoundingClientRect();
+
+                const startXMin = Math.max(20, (sunRect.left - containerRect.left) - 40);
+                const startXMax = Math.min(containerRect.width - 20, (sunRect.right - containerRect.left) + 40);
+                const startY = (sunRect.bottom - containerRect.top) - 30;
+
+                for (let i = 0; i < 55; i++) {
+                    const drop = document.createElement('div');
+                    drop.className = 'raindrop';
+                    const randomX = startXMin + Math.random() * (startXMax - startXMin);
+                    drop.style.left = `${randomX}px`;
+                    drop.style.top = `${startY}px`;
+                    drop.style.animationDuration = `${0.65 + Math.random() * 0.45}s`;
+                    drop.style.animationDelay = `${Math.random() * 1.5}s`;
+                    rainLayer.appendChild(drop);
+                }
+            }
+
+            /**
+             * إطلاق قصاصات ملونة احتفالية عند الفوز
+             */
+            function launchConfetti() {
+                confettiLayer.innerHTML = '';
+                const colors = ['#f43f5e', '#fbbf24', '#34d399', '#38bdf8', '#a855f7', '#fb923c'];
+
+                for (let i = 0; i < 50; i++) {
+                    const piece = document.createElement('div');
+                    piece.className = 'absolute rounded-sm';
+                    const size = 8 + Math.random() * 10;
+                    piece.style.width = `${size}px`;
+                    piece.style.height = `${size * 0.6}px`;
+                    piece.style.backgroundColor = colors[i % colors.length];
+                    piece.style.left = `${Math.random() * 100}%`;
+                    piece.style.top = `-20px`;
+                    piece.style.transition = `transform ${2 + Math.random() * 2}s linear, top ${2 + Math.random() * 2}s ease-in`;
+
+                    confettiLayer.appendChild(piece);
+
+                    requestAnimationFrame(() => {
+                        piece.style.top = '110%';
+                        piece.style.transform = `rotate(${360 + Math.random() * 720}deg) translateX(${(Math.random() - 0.5) * 150}px)`;
+                    });
+                }
+            }
+
+            /**
+             * إعادة ضبط اللعبة للبدء من جديد
+             */
+            function resetGame() {
+                collectedCount = 0;
+                isRaining = false;
+                stopRainSound();
+
+                gameContainer.classList.remove('rainy-sky');
+                targetRing.classList.remove('opacity-0');
+                rainbow.classList.remove('visible');
+                celebrationModal.classList.add('hidden');
+                rainLayer.innerHTML = '';
+                confettiLayer.innerHTML = '';
+                instructionText.textContent = 'اسحب الغيوم وضعها فوق الشمس! ☁️☀️';
+
+                renderStars();
+                createFlowers();
+                spawnClouds();
+            }
+
+            // زر كتم/تشغيل الصوت
+            muteBtn.addEventListener('click', () => {
+                isMuted = !isMuted;
+                muteBtn.textContent = isMuted ? '🔇' : '🔊';
+                if (isMuted) {
+                    stopRainSound();
+                } else {
+                    initAudio();
+                    if (isRaining && celebrationModal.classList.contains('hidden')) {
+                        startRainSound();
+                    }
+                }
+            });
+
+            // أزرار إعادة اللعب
+            quickResetBtn.addEventListener('click', resetGame);
+            playAgainBtn.addEventListener('click', resetGame);
+
+            // بدء اللعبة عند تحميل الصفحة
+            window.addEventListener('load', resetGame);
+        })();
+    </script>
+</body>
+</html>
